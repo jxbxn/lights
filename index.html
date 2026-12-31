@@ -46,7 +46,7 @@ summary{min-height:44px;margin-top:28px;font-weight:600;cursor:pointer}
 <p id="fxName"></p>
 <label for="spd">Speed <output id="spdO">50%</output></label><input type="range" id="spd" min="0" max="100" value="50">
 <details><summary>Troubleshooting</summary>
-<p>Version 2. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
+<p>Version 3. Magic Lantern must be fully closed first. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
 <div class="row"><button id="all">Show all devices</button><button id="copy">Copy log</button></div><div id="log"></div></details>
 </main>
 <script>{
@@ -109,7 +109,7 @@ async function connect(all){
     const d=await navigator.bluetooth.requestDevice(all?{acceptAllDevices:true,optionalServices:SV}:{filters:[{namePrefix:'MELK'},{namePrefix:'ELK'}],optionalServices:SV});
     if(d!==dev){dev=d;d.addEventListener('gattserverdisconnected',lost)}
     log('chose '+(d.name||'unnamed'));await open();wanted=true;
-  }catch(e){ch=null;status(e?.name==='NotFoundError'?'No lights chosen. Close StarLamp and try again.':'Could not connect: '+msg(e))}
+  }catch(e){ch=null;status(e?.name==='NotFoundError'?'No lights chosen. Fully close Magic Lantern and try again.':'Could not connect: '+msg(e))}
   $('connect').disabled=$('all').disabled=false;ui();
 }
 $('connect').onclick=()=>connect(false);$('all').onclick=()=>connect(true);
