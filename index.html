@@ -45,8 +45,11 @@ summary{min-height:44px;margin-top:28px;font-weight:600;cursor:pointer}
 <h2>Colors</h2><div class="sw" id="presets"></div>
 <h2>Favorites</h2><div class="sw" id="favs"></div><p id="favHint"></p>
 <div class="row"><button id="save">Save this color</button><button id="edit">Remove</button></div>
-<h2>Slow moving dots</h2><div class="grid" id="dots"></div>
-<h2>Gradients</h2>
+<h2>Section test</h2>
+<p>Checks whether your lights can show several colors at once. Each test takes about 2 seconds to send.</p>
+<div class="grid"><button id="tHalf">Half red, half blue</button><button id="tDot">One soft blue dot in red</button><button id="tGrad">My gradient, all at once</button><button id="breathe">Breathe</button></div>
+<p id="tMsg" role="status"></p>
+<h2>Color fades</h2>
 <div class="grid" id="grads"></div>
 <h2>Make your own gradient</h2>
 <div id="bar"></div>
@@ -54,7 +57,7 @@ summary{min-height:44px;margin-top:28px;font-weight:600;cursor:pointer}
 <div class="row" style="margin-top:10px"><button id="addC">Add color</button><button id="delC">Remove last</button></div>
 <label for="mixS">Seconds per color <output id="mixSO"></output></label><input type="range" id="mixS" min="2" max="30" value="8">
 <div class="row"><button id="mix">Start</button><button id="saveG">Save</button><button id="delG">Delete</button></div>
-<p id="gHint">The whole strip fades through these colors while this page stays open.</p>
+<p id="gHint">Start fades the whole strip through these colors while this page stays open.</p>
 <h2>All effects</h2>
 <select id="cat" aria-label="Effect group"></select>
 <select id="fxSel" aria-label="Effect" style="margin-top:10px"></select>
@@ -62,7 +65,7 @@ summary{min-height:44px;margin-top:28px;font-weight:600;cursor:pointer}
 <p id="fxName"></p>
 <label for="spd">Speed <output id="spdO">50%</output></label><input type="range" id="spd" min="0" max="100" value="50">
 <details><summary>Troubleshooting</summary>
-<p>Version 4. Magic Lantern must be fully closed first. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
+<p>Version 5. Magic Lantern must be fully closed first. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
 <div class="row"><button id="all">Show all devices</button><button id="copy">Copy log</button></div><div id="log"></div></details>
 </main>
 <script>{
@@ -77,7 +80,7 @@ const pending=new Map();
 const log=t=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+t+'\n'+$('log').textContent).slice(0,6000)};
 const status=t=>{$('status').textContent=t;log(t)};
 const live=()=>!!(ch&&dev?.gatt.connected);
-const ui=()=>{const l=live();$('connect').textContent=l?'Disconnect':'Connect';for(const i of['on','off','play','prev','next','mix'])$(i).disabled=!l;document.querySelectorAll('#dots button').forEach(b=>b.disabled=!l)};
+const ui=()=>{const l=live();$('connect').textContent=l?'Disconnect':'Connect';for(const i of['on','off','play','prev','next','mix'])$(i).disabled=!l;for(const i of['tHalf','tDot','tGrad','breathe'])$(i).disabled=!l};
 async function write(b){
   const d=new Uint8Array(b);
   if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(d);
@@ -89,7 +92,7 @@ async function send(key,bytes){
   if(!live())return;
   pending.delete(key);pending.set(key,bytes);
   if(busy)return;busy=true;
-  try{while(pending.size&&live()){const[k,b]=pending.entries().next().value;pending.delete(k);await write(b);await wait(110)}}
+  try{while(pending.size&&live()){const[k,b]=pending.entries().next().value;pending.delete(k);await write(b);await wait(100)}}
   catch(e){status('Send failed: '+msg(e))}
   busy=false;
 }
@@ -190,7 +193,7 @@ solid.split('|').forEach(t=>N.push(t+' marquee'));N.push('7-color energy');
 const R=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
 const cats={'Dots':[...R(113,142),...R(167,180)],'Fades':R(199,204),'Tails':R(23,38),'Water':R(39,56),'Flow':R(143,166),'Run':R(89,112),'Race and wave':R(77,88),'Transitions':R(3,22),'Open and close':R(57,76),'Flush':R(181,192),'Marquee':R(205,212),'Mixed':R(0,2),'Flashing (parked only)':R(193,198)};
 let timer=0;
-const stopMix=()=>{clearInterval(timer);if(timer)$('gHint').textContent='';timer=0;$('mix').textContent='Start'};
+const stopMix=()=>{clearInterval(timer);if(timer)$('gHint').textContent=$('tMsg').textContent='';timer=0;$('mix').textContent='Start'};
 const list=()=>cats[$('cat').value];
 const mode=m=>{stopMix();$('fxName').textContent=`Playing: ${N[m]} (mode ${m})`;send('look',[0x7e,5,3,m,6,255,255,0,0xef])};
 const fill=()=>$('fxSel').replaceChildren(...list().map(m=>new Option(N[m],m)));
@@ -200,14 +203,30 @@ $('fxSel').onchange=()=>mode(+$('fxSel').value);
 $('play').onclick=()=>mode(+$('fxSel').value);
 const step=d=>{const o=$('fxSel'),n=o.length;o.selectedIndex=(o.selectedIndex+d+n)%n;mode(+o.value)};
 $('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
-$('dots').append(...[[171,'Red dot in blue'],[127,'White dot in red'],[115,'Green dot in red'],[129,'7-color dot in red']].map(([m,t])=>{
-  const b=document.createElement('button');b.textContent=t;
-  b.onclick=()=>{mode(m);$('spd').value=10;$('spd').dispatchEvent(new Event('input'))};return b}));
+// Section colors: frame format published for the MELK-OF21. Untested on the OA25.
+function paint(cells){
+  const n=cells.length,pairs=[];
+  for(let i=0;i<n;i+=2)pairs.push([0x7e,0x33,...cells[i],...cells[i+1],i/2+1]);
+  const tail=[0x7e,0x34,0,0,0x64,255,255,255,0xef];
+  const ck=[[0x7e,0x32,3*n,0,255,255,0xef],...pairs,tail].flat().reduce((x,y)=>x+y,0)&0xffff;
+  [[0x7e,7,0x37,n,0,1,1,0,0xef],[0x7e,0x32,3*n,0,ck>>8,ck&255,255,255,0xef],...pairs,tail].forEach((f,i)=>send('sec'+i,f));
+}
+const SEC=28,cells=fn=>Array.from({length:SEC},(_,i)=>fn(i/(SEC-1)).map(Math.round));
+const mixc=(a,b,k)=>a.map((x,i)=>x+(b[i]-x)*k);
+const trial=(id,fn)=>$(id).onclick=()=>{stopMix();$('tMsg').textContent='Sent. Do the strips match the button?';paint(cells(fn))};
+trial('tHalf',x=>x<.5?[255,0,0]:[0,0,255]);
+trial('tDot',x=>mixc([255,0,0],[0,0,255],Math.exp(-(((x-.5)/.1)**2))));
+trial('tGrad',x=>{const p=x*(stops.length-1),i=Math.min(Math.floor(p),stops.length-2);return mixc(rgb(stops[i]),rgb(stops[i+1]),p-i)});
+$('breathe').onclick=()=>{
+  stopMix();const base=rgb(color),t0=Date.now();$('mix').textContent='Stop';
+  $('tMsg').textContent='Breathing. Pick any color to stop.';
+  timer=setInterval(()=>{if(!live())return;const k=.12+.88*((1+Math.cos((Date.now()-t0)/7000*2*Math.PI))/2)**2;send('look',[0x7e,7,5,3,...base.map(x=>Math.round(x*k)),0x10,0xef])},100);
+};
 const ready=[['Red moon','#ff0000','#0000ff'],['Ocean night','#0028ff','#00d0ff','#00ffb0'],['Sunset','#ff1400','#ff6a00','#ff0070'],['Rose gold','#ff5028','#ff2060','#ffa050'],['Aurora','#00ff70','#00b0ff','#8000ff'],['Violet lounge','#5000ff','#ff00b0','#2000ff']];
 const okG=g=>Array.isArray(g)&&typeof g[0]==='string'&&g.length>2&&g.length<10&&g.slice(1).every(c=>/^#[0-9a-f]{6}$/i.test(c));
 let mine=load('grads',[]);mine=Array.isArray(mine)?mine.filter(okG):[];
 let stops=ready[0].slice(1),picked=null;
-const css=c=>`linear-gradient(90deg,${c.join(',')},${c[0]})`;
+const css=c=>`linear-gradient(90deg,${c.join(',')})`;
 function drawG(){
   $('grads').replaceChildren(...[...ready,...mine].map(g=>{const b=document.createElement('button');b.textContent=g[0];b.style.background=css(g.slice(1));b.onclick=()=>{stops=g.slice(1);picked=mine.includes(g)?g:null;drawStops();startMix()};return b}));
 }
@@ -229,7 +248,7 @@ function startMix(){
     if(!live())return;
     const i=Math.floor(pos),f=pos-i,k=(1-Math.cos(f*Math.PI))/2,a=rgb(stops[i]),b=rgb(stops[(i+1)%n]);
     const h=hex(a.map((x,j)=>x+(b[j]-x)*k));show(h);send('look',[0x7e,7,5,3,...rgb(h),0x10,0xef]);
-  },200);
+  },100);
 }
 $('mix').onclick=()=>timer?stopMix():startMix();
 drawG();drawStops();
