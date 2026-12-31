@@ -22,6 +22,11 @@ button:disabled{opacity:.4}
 #dot{position:absolute;width:34px;height:34px;margin:-17px;border-radius:50%;border:4px solid #fff;background:var(--c);box-shadow:0 1px 6px #0009;left:85%;top:50%;pointer-events:none}
 .row{display:flex;gap:10px}.row>*{flex:1}
 .sw{display:grid;grid-template-columns:repeat(6,1fr);gap:10px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.grid button{min-height:64px;text-shadow:0 1px 4px #000,0 0 2px #000}
+#bar{height:44px;border-radius:14px;margin-bottom:12px}
+#stops input{height:auto;aspect-ratio:1;border-radius:50%;padding:0;overflow:hidden}
+#stops input::-webkit-color-swatch-wrapper{padding:0}#stops input::-webkit-color-swatch{border:0;border-radius:50%}
 .sw button{padding:0;aspect-ratio:1;min-height:44px;border-radius:50%}
 label{display:block;margin-top:18px;font-weight:600}label output{float:right;color:var(--dim)}
 input[type=range]{width:100%;height:44px;accent-color:var(--c)}
@@ -40,13 +45,24 @@ summary{min-height:44px;margin-top:28px;font-weight:600;cursor:pointer}
 <h2>Colors</h2><div class="sw" id="presets"></div>
 <h2>Favorites</h2><div class="sw" id="favs"></div><p id="favHint"></p>
 <div class="row"><button id="save">Save this color</button><button id="edit">Remove</button></div>
-<h2>Effects</h2>
+<h2>Slow moving dots</h2><div class="grid" id="dots"></div>
+<h2>Gradients</h2>
+<div class="grid" id="grads"></div>
+<h2>Make your own gradient</h2>
+<div id="bar"></div>
+<div class="sw" id="stops"></div>
+<div class="row" style="margin-top:10px"><button id="addC">Add color</button><button id="delC">Remove last</button></div>
+<label for="mixS">Seconds per color <output id="mixSO"></output></label><input type="range" id="mixS" min="2" max="30" value="8">
+<div class="row"><button id="mix">Start</button><button id="saveG">Save</button><button id="delG">Delete</button></div>
+<p id="gHint">The whole strip fades through these colors while this page stays open.</p>
+<h2>All effects</h2>
 <select id="cat" aria-label="Effect group"></select>
+<select id="fxSel" aria-label="Effect" style="margin-top:10px"></select>
 <div class="row" style="margin-top:10px"><button id="prev">Previous</button><button id="play">Play</button><button id="next">Next</button></div>
 <p id="fxName"></p>
 <label for="spd">Speed <output id="spdO">50%</output></label><input type="range" id="spd" min="0" max="100" value="50">
 <details><summary>Troubleshooting</summary>
-<p>Version 3. Magic Lantern must be fully closed first. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
+<p>Version 4. Magic Lantern must be fully closed first. If your lights are missing from the list, tap Show all devices and pick MELK-OA25PQ. If something does nothing, copy this log and send it to Claude.</p>
 <div class="row"><button id="all">Show all devices</button><button id="copy">Copy log</button></div><div id="log"></div></details>
 </main>
 <script>{
@@ -61,12 +77,12 @@ const pending=new Map();
 const log=t=>{$('log').textContent=(new Date().toLocaleTimeString()+'  '+t+'\n'+$('log').textContent).slice(0,6000)};
 const status=t=>{$('status').textContent=t;log(t)};
 const live=()=>!!(ch&&dev?.gatt.connected);
-const ui=()=>{const l=live();$('connect').textContent=l?'Disconnect':'Connect';for(const i of['on','off','play','prev','next'])$(i).disabled=!l};
+const ui=()=>{const l=live();$('connect').textContent=l?'Disconnect':'Connect';for(const i of['on','off','play','prev','next','mix'])$(i).disabled=!l;document.querySelectorAll('#dots button').forEach(b=>b.disabled=!l)};
 async function write(b){
   const d=new Uint8Array(b);
   if(ch.properties.writeWithoutResponse&&ch.writeValueWithoutResponse)await ch.writeValueWithoutResponse(d);
   else if(ch.writeValueWithResponse)await ch.writeValueWithResponse(d);else await ch.writeValue(d);
-  log('sent '+b.map(x=>x.toString(16).padStart(2,'0')).join(' '));
+  if(!timer)log('sent '+b.map(x=>x.toString(16).padStart(2,'0')).join(' '));
 }
 // Newest value per control wins, with a gap so the controller is not flooded.
 async function send(key,bytes){
@@ -114,7 +130,7 @@ async function connect(all){
 }
 $('connect').onclick=()=>connect(false);$('all').onclick=()=>connect(true);
 $('on').onclick=()=>send('power',[0x7e,7,4,0xff,0,1,2,1,0xef]);
-$('off').onclick=()=>send('power',[0x7e,7,4,0,0,0,2,1,0xef]);
+$('off').onclick=()=>{stopMix();send('power',[0x7e,7,4,0,0,0,2,1,0xef])};
 // Color
 const rgb=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
 const hex=a=>'#'+a.map(x=>Math.round(x).toString(16).padStart(2,'0')).join('');
@@ -125,7 +141,7 @@ function show(h){
   const H=!d?0:M===r?((g-b)/d+6)%6:M===g?(b-r)/d+2:(r-g)/d+4,a=H*Math.PI/3;
   $('dot').style.left=50+50*s*Math.cos(a)+'%';$('dot').style.top=50+50*s*Math.sin(a)+'%';
 }
-function setColor(h){show(h);store('color',h);send('look',[0x7e,7,5,3,...rgb(h),0x10,0xef])}
+function setColor(h){stopMix();show(h);store('color',h);send('look',[0x7e,7,5,3,...rgb(h),0x10,0xef])}
 const wheel=$('wheel');
 const drag=e=>{
   const r=wheel.getBoundingClientRect(),x=(e.clientX-r.left)/r.width*2-1,y=(e.clientY-r.top)/r.height*2-1;
@@ -150,17 +166,77 @@ $('edit').onclick=()=>{removing=!removing;drawFavs()};
 const slider=(id,cmd)=>{const e=$(id);e.value=load(id,e.value);const o=()=>$(id+'O').textContent=e.value+'%';o();e.oninput=()=>{o();store(id,e.value);send(id,cmd(+e.value))}};
 slider('bri',v=>[0x7e,7,1,v,255,255,255,0,0xef]);
 slider('spd',v=>[0x7e,4,2,v,255,255,255,0,0xef]);
-// Effects, grouped as in the public MELK-OA10 notes
-const R=(a,b,s=1)=>Array.from({length:Math.floor((b-a)/s)+1},(_,i)=>a+i*s);
-const cats={'Basic':[...R(0,2),...R(77,88),...R(181,212)],'Transitions':R(3,22),'Tails':R(23,38),'Water':R(39,56),'Curtain':R(57,76),'Run':[...R(89,141,2),...R(167,179,2)],'Run back':[...R(90,142,2),...R(168,180,2)],'Flow':R(143,166)};
-let fx=0;
-$('cat').append(...Object.keys(cats).map(k=>new Option(k,k)));
+// Effect names come from public notes on the MELK-OA21, so a few may differ on other models.
+const N=['Auto play','Magic','Magic, back'],pair=(l,x,y)=>l.split('|').forEach(t=>N.push(t+x,t+y));
+const seven='7-color|Red-green-blue|Yellow-cyan-purple',solid='Red|Green|Blue|Yellow|Cyan|Purple|White';
+pair(seven,' transition',' transition, back');
+pair('red|green|blue|cyan|yellow|purple|white'.split('|').map(c=>'6-color to '+c).join('|'),'',', back');
+pair('7-color|'+solid.replace('Yellow|Cyan','Yellow|Cyan'),' tail',' tail, back');
+pair(seven+'|Red-green|Green-blue|Yellow-blue|Yellow-cyan|Cyan-purple|White',' water',' water, back');
+pair(seven+'|'+solid,' close',' open');
+pair(seven,' race',' race, back');pair(seven,' wave',' wave, back');
+pair(solid+'|'+seven+'|Blue-purple-cyan-yellow|Blue-green-cyan-yellow',' run',' run, back');
+const dots='Red in white|Green in red|Blue in green|Yellow in blue|Cyan in yellow|Purple in cyan|White in purple|White in red|7-color in red|7-color in green|7-color in blue|7-color in yellow|7-color in cyan|7-color in purple|7-color in white';
+const dotted=l=>l.replaceAll(' in ',' dot in ');
+pair(dotted(dots),'',', back');
+const six='red|green|blue|yellow|cyan|purple'.split('|');
+pair(six.map(c=>`White-${c}-white`).join('|'),' flow',' flow, back');
+pair(six.map(c=>c[0].toUpperCase()+c.slice(1)+`-white-${c}`).join('|'),' flow',' flow, back');
+pair(dotted('Green in blue|Green in red|Red in blue|Cyan in yellow|Yellow in purple|White in yellow|Yellow in white'),' (2)',' (2), back');
+pair(seven,' flush',' flush, back');pair(seven,' flush close',' flush open');
+for(const k of['jump','strobe'])seven.split('|').forEach(t=>N.push(t+' '+k));
+N.push('7-color fade','Red-yellow fade','Red-purple fade','Green-cyan fade','Green-yellow fade','Blue-purple fade');
+solid.split('|').forEach(t=>N.push(t+' marquee'));N.push('7-color energy');
+const R=(a,b)=>Array.from({length:b-a+1},(_,i)=>a+i);
+const cats={'Dots':[...R(113,142),...R(167,180)],'Fades':R(199,204),'Tails':R(23,38),'Water':R(39,56),'Flow':R(143,166),'Run':R(89,112),'Race and wave':R(77,88),'Transitions':R(3,22),'Open and close':R(57,76),'Flush':R(181,192),'Marquee':R(205,212),'Mixed':R(0,2),'Flashing (parked only)':R(193,198)};
+let timer=0;
+const stopMix=()=>{clearInterval(timer);if(timer)$('gHint').textContent='';timer=0;$('mix').textContent='Start'};
 const list=()=>cats[$('cat').value];
-const name=()=>$('fxName').textContent=`${$('cat').value} ${fx+1} of ${list().length} (mode ${list()[fx]})`;
-const play=n=>{fx=(n+list().length)%list().length;name();send('look',[0x7e,7,3,list()[fx],255,255,255,0,0xef])};
-$('cat').onchange=()=>play(0);$('play').onclick=()=>play(fx);$('prev').onclick=()=>play(fx-1);$('next').onclick=()=>play(fx+1);
+const mode=m=>{stopMix();$('fxName').textContent=`Playing: ${N[m]} (mode ${m})`;send('look',[0x7e,5,3,m,6,255,255,0,0xef])};
+const fill=()=>$('fxSel').replaceChildren(...list().map(m=>new Option(N[m],m)));
+$('cat').append(...Object.keys(cats).map(k=>new Option(k,k)));fill();
+$('cat').onchange=fill;
+$('fxSel').onchange=()=>mode(+$('fxSel').value);
+$('play').onclick=()=>mode(+$('fxSel').value);
+const step=d=>{const o=$('fxSel'),n=o.length;o.selectedIndex=(o.selectedIndex+d+n)%n;mode(+o.value)};
+$('prev').onclick=()=>step(-1);$('next').onclick=()=>step(1);
+$('dots').append(...[[171,'Red dot in blue'],[127,'White dot in red'],[115,'Green dot in red'],[129,'7-color dot in red']].map(([m,t])=>{
+  const b=document.createElement('button');b.textContent=t;
+  b.onclick=()=>{mode(m);$('spd').value=10;$('spd').dispatchEvent(new Event('input'))};return b}));
+const ready=[['Red moon','#ff0000','#0000ff'],['Ocean night','#0028ff','#00d0ff','#00ffb0'],['Sunset','#ff1400','#ff6a00','#ff0070'],['Rose gold','#ff5028','#ff2060','#ffa050'],['Aurora','#00ff70','#00b0ff','#8000ff'],['Violet lounge','#5000ff','#ff00b0','#2000ff']];
+const okG=g=>Array.isArray(g)&&typeof g[0]==='string'&&g.length>2&&g.length<10&&g.slice(1).every(c=>/^#[0-9a-f]{6}$/i.test(c));
+let mine=load('grads',[]);mine=Array.isArray(mine)?mine.filter(okG):[];
+let stops=ready[0].slice(1),picked=null;
+const css=c=>`linear-gradient(90deg,${c.join(',')},${c[0]})`;
+function drawG(){
+  $('grads').replaceChildren(...[...ready,...mine].map(g=>{const b=document.createElement('button');b.textContent=g[0];b.style.background=css(g.slice(1));b.onclick=()=>{stops=g.slice(1);picked=mine.includes(g)?g:null;drawStops();startMix()};return b}));
+}
+function drawStops(){
+  $('bar').style.background=css(stops);
+  $('stops').replaceChildren(...stops.map((c,i)=>{const e=document.createElement('input');e.type='color';e.value=c;e.setAttribute('aria-label','Gradient color '+(i+1));e.oninput=()=>{stops[i]=e.value;$('bar').style.background=css(stops)};return e}));
+  $('addC').disabled=stops.length>7;$('delC').disabled=stops.length<3;$('delG').disabled=!picked;
+}
+$('addC').onclick=()=>{stops.push($('pick').value);drawStops()};
+$('delC').onclick=()=>{stops.pop();drawStops()};
+$('saveG').onclick=()=>{let n=1;while(mine.some(g=>g[0]==='My gradient '+n))n++;picked=['My gradient '+n,...stops];mine.push(picked);store('grads',mine);drawG();drawStops();$('gHint').textContent='Saved as '+picked[0]+'.'};
+$('delG').onclick=()=>{mine=mine.filter(g=>g!==picked);$('gHint').textContent='Deleted '+picked[0]+'.';picked=null;store('grads',mine);drawG();drawStops()};
+function startMix(){
+  stopMix();if(!live()){$('gHint').textContent='Connect to your lights to play this.';return}
+  $('fxName').textContent='';$('gHint').textContent='Playing. Keep this page open.';$('mix').textContent='Stop';
+  let pos=0,last=Date.now();
+  timer=setInterval(()=>{
+    const now=Date.now(),n=stops.length;pos=(pos+(now-last)/1000/$('mixS').value)%n;last=now;
+    if(!live())return;
+    const i=Math.floor(pos),f=pos-i,k=(1-Math.cos(f*Math.PI))/2,a=rgb(stops[i]),b=rgb(stops[(i+1)%n]);
+    const h=hex(a.map((x,j)=>x+(b[j]-x)*k));show(h);send('look',[0x7e,7,5,3,...rgb(h),0x10,0xef]);
+  },200);
+}
+$('mix').onclick=()=>timer?stopMix():startMix();
+drawG();drawStops();
+const secs=()=>$('mixSO').textContent=$('mixS').value+' s';$('mixS').oninput=secs;secs();
 $('copy').onclick=async()=>{try{await navigator.clipboard.writeText($('log').textContent);$('copy').textContent='Copied'}catch{$('copy').textContent='Select the log below to copy'}};
-show(color);drawFavs();name();ui();
+if(N.length!==213)log('effect list is '+N.length);
+show(color);drawFavs();ui();
 if(!navigator.bluetooth)status('This browser has no Bluetooth. On iPhone, open this page in Bluefy.');
 }</script>
 </body>
